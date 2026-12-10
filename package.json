@@ -1,0 +1,22 @@
+{
+  "name": "multyra-agent-kit",
+  "version": "1.0.0",
+  "description": "Public AI Agent Skill and CLI toolkit for Multyra v2 on LiteForge Testnet (Chain ID 4441).",
+  "type": "module",
+  "bin": {
+    "multyra-agent": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "agent": "node dist/cli.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "viem": "^2.23.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.3"
+  }
+}
