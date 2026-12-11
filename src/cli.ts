@@ -19,11 +19,15 @@ import {
 import {
   CONTRACTS,
   DEFAULT_BIND_API_URL,
+  DEFAULT_BOUNTY_API_URL,
+  DEFAULT_QUEST_API_URL,
   DEFAULT_RPC_URL,
   DEFAULT_TOKENS,
   DEX_NAMES,
   LITEFORGE_CHAIN_ID,
   buildAgentBindMessage,
+  buildBountySubmitMessage,
+  buildQuestClaimMessage,
   liteforge,
   txUrl,
 } from './config.js'
@@ -118,6 +122,21 @@ Commands:
 
   remove-lp --a <TOKEN> --b <TOKEN> --percent <1..100> [--slippage 0.5]
       Remove a percentage of your Agent LP position from Multyra V2.
+
+  quests [--category daily|onboarding|agent|milestone] [--wallet 0x...]
+      List active Multyra v2 Quests (works before init) and track live 1:1 merged progress if a wallet is set.
+
+  quest-claim --id <QUEST_ID> | --all
+      Sign EIP-191 proof with your bound Agent wallet and claim eligible Quest XP (0 gas, credited to Main Wallet).
+
+  leaderboard [--window all|7d] [--limit 10] [--wallet 0x...]
+      Inspect top Multyra v2 XP rankings (All-Time or 7D) and check your 1:1 merged Main Wallet rank.
+
+  bounties [--wallet 0x...]
+      List open LiteForge contributor bounties (MULTY + XP rewards) and optional submission status.
+
+  bounty-submit --id <BOUNTY_ID> --proof <HTTPS_URL> --summary "<TEXT>"
+      Sign EIP-191 proof and submit a bounty contribution (credited to your Main Wallet).
 
 Global options:
   --json    Print machine-readable JSON output for AI agents.`)
@@ -883,6 +902,455 @@ async function cmdRemoveLp(flags: Record<string, string | boolean>) {
   )
 }
 
+interface RemoteQuestItem {
+  id: string
+  title: string
+  category: string
+  cadence: 'once' | 'daily'
+  target_value: number
+  xp_reward: number
+  periodKey: string
+  progress: number
+  eligible: boolean
+  claimed: boolean
+}
+
+interface RemoteQuestResponse {
+  wallet: string | null
+  todayUtc?: string
+  metrics: {
+    mainWallet: string
+    boundAgentWallet: string | null
+    todayUtc: string
+    totalSwaps: number
+    totalLiquidity: number
+    distinctTokens: number
+    dailySwaps: number
+    dailyLiquidity: number
+    currentStreak: number
+    longestStreak: number
+  } | null
+  quests: RemoteQuestItem[]
+  error?: string
+}
+
+async function fetchQuestState(walletAddress?: string | null): Promise<RemoteQuestResponse> {
+  const query = walletAddress ? `?wallet=${encodeURIComponent(walletAddress)}` : ''
+  const res = await fetch(`${DEFAULT_QUEST_API_URL}${query}`)
+  const data = (await res.json().catch(() => ({}))) as RemoteQuestResponse
+  if (!res.ok) {
+    throw new Error(data.error || `Failed to load quests (HTTP ${res.status}).`)
+  }
+  return data
+}
+
+async function cmdQuests(flags: Record<string, string | boolean>) {
+  const { account } = createClients(false)
+  const walletFlag = getFlag(flags, 'wallet')
+  const targetWallet = walletFlag || account?.address || null
+  const categoryFilter = getFlag(flags, 'category')?.toLowerCase()
+  const state = await fetchQuestState(targetWallet)
+
+  const filtered = categoryFilter
+    ? state.quests.filter((q) => q.category.toLowerCase() === categoryFilter)
+    : state.quests
+
+  const todayUtc = state.metrics?.todayUtc || state.todayUtc || new Date().toISOString().slice(0, 10)
+
+  if (!targetWallet || !state.metrics) {
+    output(
+      flags,
+      {
+        canonicalWallet: null,
+        todayUtc,
+        quests: filtered,
+      },
+      [
+        `Multyra v2 Active Quests (UTC ${todayUtc})`,
+        `Catalog: ${filtered.length} active quest(s) (pass --wallet 0x... or run 'init' to track live progress)`,
+        '',
+        ...filtered.map((q) => {
+          const cadenceTag = q.cadence === 'daily' ? '[DAILY] ' : '[ONCE]  '
+          return `${cadenceTag} ${q.id.padEnd(20)} +${String(q.xp_reward).padEnd(4)} XP  (target: ${q.target_value})  ${q.title}`
+        }),
+      ],
+    )
+    return
+  }
+
+  const claimable = filtered.filter((q) => q.eligible && !q.claimed)
+  const claimedCount = filtered.filter((q) => q.claimed).length
+
+  output(
+    flags,
+    {
+      canonicalWallet: state.wallet,
+      queriedWallet: targetWallet,
+      todayUtc,
+      metrics: state.metrics,
+      claimableCount: claimable.length,
+      claimedCount,
+      quests: filtered,
+    },
+    [
+      `Multyra v2 Quests (UTC ${todayUtc})`,
+      `Main Wallet  : ${state.wallet}`,
+      `Queried      : ${targetWallet}${state.metrics.boundAgentWallet ? ' (merged 1:1 with bound agent)' : ''}`,
+      `Activity     : ${state.metrics.totalSwaps} swaps · ${state.metrics.totalLiquidity} LP · ${state.metrics.currentStreak}d streak`,
+      `Summary      : ${claimedCount}/${filtered.length} claimed · ${claimable.length} ready to claim`,
+      '',
+      ...filtered.map((q) => {
+        const tag = q.claimed ? '[CLAIMED]  ' : q.eligible ? '[CLAIMABLE]' : '[PROGRESS] '
+        const prog = `${Math.min(q.progress, q.target_value)}/${q.target_value}`
+        return `${tag} ${q.id.padEnd(20)} +${String(q.xp_reward).padEnd(4)} XP  (${prog})  ${q.title}`
+      }),
+      ...(claimable.length > 0 && account
+        ? ['', `Run: npm run agent -- quest-claim --all`]
+        : []),
+    ],
+  )
+}
+
+async function cmdQuestClaim(flags: Record<string, string | boolean>) {
+  const { account } = createClients(true)
+  const questIdFlag = getFlag(flags, 'id')
+  const claimAll = Boolean(flags.all)
+
+  if (!questIdFlag && !claimAll) {
+    throw new Error('Usage: npm run agent -- quest-claim --id <QUEST_ID> (or pass --all)')
+  }
+
+  const state = await fetchQuestState(account.address)
+  const targets = claimAll
+    ? state.quests.filter((q) => q.eligible && !q.claimed)
+    : state.quests.filter((q) => q.id === questIdFlag)
+
+  if (targets.length === 0) {
+    if (claimAll) {
+      output(
+        flags,
+        { ok: true, claimed: [], note: 'No eligible unclaimed quests right now.' },
+        ['No eligible unclaimed quests right now. Run `npm run agent -- quests` to inspect progress.'],
+      )
+      return
+    }
+    throw new Error(`Quest '${questIdFlag}' not found. Run 'npm run agent -- quests' to see valid IDs.`)
+  }
+
+  const results: Array<{
+    questId: string
+    title: string
+    xpAwarded: number
+    wallet: string
+    claimedBy: string
+  }> = []
+
+  for (const quest of targets) {
+    if (quest.claimed) {
+      if (!claimAll) {
+        throw new Error(`Quest '${quest.id}' is already claimed for period '${quest.periodKey}'.`)
+      }
+      continue
+    }
+    if (!quest.eligible) {
+      if (!claimAll) {
+        throw new Error(
+          `Quest '${quest.id}' requirements not met yet (${quest.progress}/${quest.target_value}).`,
+        )
+      }
+      continue
+    }
+
+    const timestamp = new Date().toISOString()
+    const message = buildQuestClaimMessage(account.address, quest.id, quest.periodKey, timestamp)
+    const signature = await account.signMessage({ message })
+
+    const res = await fetch(DEFAULT_QUEST_API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        wallet: account.address,
+        questId: quest.id,
+        periodKey: quest.periodKey,
+        timestamp,
+        signature,
+      }),
+    })
+
+    const json = (await res.json().catch(() => ({}))) as {
+      ok?: boolean
+      wallet?: string
+      claimedBy?: string
+      xpAwarded?: number
+      error?: string
+    }
+
+    if (!res.ok || !json.ok) {
+      throw new Error(json.error || `Failed to claim '${quest.id}' (HTTP ${res.status}).`)
+    }
+
+    results.push({
+      questId: quest.id,
+      title: quest.title,
+      xpAwarded: json.xpAwarded ?? quest.xp_reward,
+      wallet: json.wallet ?? state.wallet ?? account.address,
+      claimedBy: json.claimedBy ?? 'agent',
+    })
+  }
+
+  const totalAwarded = results.reduce((sum, r) => sum + r.xpAwarded, 0)
+  output(
+    flags,
+    {
+      ok: true,
+      claimedCount: results.length,
+      totalXpAwarded: totalAwarded,
+      results,
+    },
+    [
+      `Claimed ${results.length} quest(s) for +${totalAwarded} XP (0 gas, EIP-191 verified):`,
+      ...results.map(
+        (r) => `  - ${r.questId} (+${r.xpAwarded} XP) -> credited to ${r.wallet}`,
+      ),
+    ],
+  )
+}
+
+interface RemoteLeaderboardEntry {
+  rank: number
+  wallet: string
+  bound_agent_wallet: string | null
+  has_active_agent: boolean
+  quests_completed: number
+  quest_xp: number
+  bounty_xp: number
+  total_xp: number
+  current_streak: number
+  active_days: number
+  last_active_at: string | null
+}
+
+interface RemoteLeaderboardResponse {
+  window: 'all' | '7d'
+  totalRanked: number
+  wallet: string | null
+  myRank: RemoteLeaderboardEntry | null
+  entries: RemoteLeaderboardEntry[]
+  error?: string
+}
+
+function shortAddr(addr: string): string {
+  return addr.length >= 12 ? `${addr.slice(0, 6)}...${addr.slice(-4)}` : addr
+}
+
+async function cmdLeaderboard(flags: Record<string, string | boolean>) {
+  const { account } = createClients(false)
+  const walletFlag = getFlag(flags, 'wallet')
+  const targetWallet = walletFlag || account?.address || null
+  const rawWindow = (getFlag(flags, 'window') || 'all').toLowerCase()
+  if (rawWindow !== 'all' && rawWindow !== '7d') {
+    throw new Error('Invalid --window value. Use "all" or "7d".')
+  }
+  const rawLimit = Number(getFlag(flags, 'limit') || '10')
+  if (!Number.isFinite(rawLimit) || rawLimit < 1 || rawLimit > 100) {
+    throw new Error('Invalid --limit value. Use a number between 1 and 100.')
+  }
+  const limit = Math.trunc(rawLimit)
+
+  const params = new URLSearchParams({
+    view: 'leaderboard',
+    window: rawWindow,
+    limit: String(limit),
+  })
+  if (targetWallet) {
+    params.set('wallet', targetWallet)
+  }
+
+  const res = await fetch(`${DEFAULT_QUEST_API_URL}?${params.toString()}`)
+  const data = (await res.json().catch(() => ({}))) as RemoteLeaderboardResponse
+  if (!res.ok) {
+    throw new Error(data.error || `Failed to load leaderboard (HTTP ${res.status}).`)
+  }
+  if (!Array.isArray(data.entries)) {
+    throw new Error(
+      'Leaderboard API mode is not enabled on quest-claim yet. Deploy the latest supabase/functions/quest-claim/index.ts.',
+    )
+  }
+
+  const label = data.window === '7d' ? 'Last 7 Days' : 'All-Time'
+  const lines: string[] = [
+    `Multyra v2 Leaderboard (${label}) · ${data.totalRanked} ranked wallet(s)`,
+  ]
+
+  if (data.wallet) {
+    if (data.myRank) {
+      const streakLabel =
+        data.window === '7d'
+          ? `${data.myRank.active_days}d active`
+          : `${data.myRank.current_streak}d streak`
+      lines.push(
+        `Your Rank : #${data.myRank.rank} · ${data.myRank.wallet} · ${data.myRank.total_xp} XP (${data.myRank.quests_completed} quests · ${streakLabel})`,
+      )
+    } else {
+      lines.push(
+        `Your Rank : Unranked (${data.wallet}). Claim a Quest to enter the leaderboard.`,
+      )
+    }
+  }
+
+  lines.push('')
+  if (data.entries.length === 0) {
+    lines.push('No ranked wallets found for this window yet.')
+  } else {
+    for (const row of data.entries) {
+      const rankCol = `#${row.rank}`.padEnd(5)
+      const walletCol = shortAddr(row.wallet).padEnd(15)
+      const agentTag = row.has_active_agent ? '[AGENT]' : '       '
+      const xpCol = `${row.total_xp} XP`.padStart(10)
+      const qCol = `${row.quests_completed}Q`.padStart(4)
+      const sCol =
+        data.window === '7d'
+          ? `${row.active_days}d`.padStart(4)
+          : `${row.current_streak}d`.padStart(4)
+      lines.push(`${rankCol} ${walletCol} ${agentTag}  ${xpCol}  ${qCol}  ${sCol}`)
+    }
+  }
+
+  output(
+    flags,
+    {
+      window: data.window,
+      totalRanked: data.totalRanked,
+      canonicalWallet: data.wallet,
+      queriedWallet: targetWallet,
+      myRank: data.myRank,
+      entries: data.entries,
+    },
+    lines,
+  )
+}
+
+interface RemoteBountySummary {
+  id: string
+  title: string
+  category: string
+  difficulty: string
+  reward_multy: string | number
+  xp_reward: number
+  max_slots: number
+  remaining_slots: number
+  status: string
+}
+
+interface RemoteBountySubmission {
+  id: number
+  bounty_id: string
+  status: string
+  proof_url: string
+  payout_tx_hash: string | null
+  submitted_at: string
+}
+
+async function cmdBounties(flags: Record<string, string | boolean>) {
+  const { account } = createClients(false)
+  const targetWallet = getFlag(flags, 'wallet') || account?.address || null
+  const query = targetWallet ? `?wallet=${encodeURIComponent(targetWallet)}` : ''
+  const res = await fetch(`${DEFAULT_BOUNTY_API_URL}${query}`)
+  const data = (await res.json().catch(() => ({}))) as {
+    wallet?: string | null
+    bounties?: RemoteBountySummary[]
+    submissions?: RemoteBountySubmission[]
+    error?: string
+  }
+  if (!res.ok) {
+    throw new Error(data.error || `Failed to load bounties (HTTP ${res.status}).`)
+  }
+
+  const bounties = data.bounties ?? []
+  const submissions = data.submissions ?? []
+  const subByBounty = new Map<string, RemoteBountySubmission>()
+  for (const s of submissions) {
+    if (!subByBounty.has(s.bounty_id)) subByBounty.set(s.bounty_id, s)
+  }
+
+  output(
+    flags,
+    {
+      canonicalWallet: data.wallet ?? null,
+      bounties,
+      submissions,
+    },
+    [
+      `Multyra v2 Bounties (LiteForge Testnet)`,
+      ...(data.wallet ? [`Wallet: ${data.wallet}`] : []),
+      '',
+      ...bounties.map((b) => {
+        const sub = subByBounty.get(b.id)
+        const statusTag = sub ? `[${sub.status.toUpperCase()}]` : `[${b.status.toUpperCase()}]`
+        return `${statusTag.padEnd(10)} ${b.id.padEnd(22)} ${String(b.reward_multy).padStart(5)} MULTY + ${b.xp_reward} XP  (${b.remaining_slots}/${b.max_slots} left)  ${b.title}`
+      }),
+    ],
+  )
+}
+
+async function cmdBountySubmit(flags: Record<string, string | boolean>) {
+  const bountyId = getFlag(flags, 'id')
+  const proofUrl = getFlag(flags, 'proof')
+  const summary = getFlag(flags, 'summary')
+
+  if (!bountyId || !proofUrl || !summary) {
+    throw new Error(
+      'Usage: npm run agent -- bounty-submit --id <BOUNTY_ID> --proof <HTTPS_URL> --summary "<TEXT>"',
+    )
+  }
+
+  const { account } = createClients(true)
+  const timestamp = new Date().toISOString()
+  const message = buildBountySubmitMessage(account.address, bountyId, proofUrl, timestamp)
+  const signature = await account.signMessage({ message })
+
+  const res = await fetch(DEFAULT_BOUNTY_API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      action: 'submit',
+      wallet: account.address,
+      bountyId,
+      proofUrl,
+      summary,
+      timestamp,
+      signature,
+    }),
+  })
+
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean
+    wallet?: string
+    submission?: { id: number; bounty_id: string; status: string; submitted_at: string }
+    error?: string
+  }
+
+  if (!res.ok || !data.ok) {
+    throw new Error(data.error || `Bounty submission failed (HTTP ${res.status}).`)
+  }
+
+  output(
+    flags,
+    {
+      ok: true,
+      wallet: data.wallet,
+      submission: data.submission,
+    },
+    [
+      `Bounty submission recorded (pending review)!`,
+      `Submission ID : #${data.submission?.id}`,
+      `Bounty ID     : ${data.submission?.bounty_id}`,
+      `Credited To   : ${data.wallet}`,
+      `Proof URL     : ${proofUrl}`,
+    ],
+  )
+}
+
 async function main() {
   const { command, flags } = parseFlags(process.argv.slice(2))
 
@@ -915,6 +1383,21 @@ async function main() {
       return
     case 'remove-lp':
       await cmdRemoveLp(flags)
+      return
+    case 'quests':
+      await cmdQuests(flags)
+      return
+    case 'quest-claim':
+      await cmdQuestClaim(flags)
+      return
+    case 'leaderboard':
+      await cmdLeaderboard(flags)
+      return
+    case 'bounties':
+      await cmdBounties(flags)
+      return
+    case 'bounty-submit':
+      await cmdBountySubmit(flags)
       return
     default:
       console.error(`Unknown command: ${command}\n`)

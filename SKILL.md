@@ -11,7 +11,7 @@ Use this skill when a user asks you to connect, bind, swap, or manage liquidity 
 - **Network:** LiteForge Testnet (`Chain ID 4441`)
 - **RPC:** `https://rpc.testnet.liteforge.zeeve.net`
 - **Explorer:** `https://explorer.testnet.liteforge.zeeve.net`
-- **Current Scope:** Wallet Binding, Multi-DEX Aggregator Swap (`Multyra V2`, `Wolfdex`, Cross-DEX), and Multyra V2 Liquidity Pools (`add-lp`, `remove-lp`, `pool-info`). Bounty and Quest actions will be added in future releases.
+- **Current Scope:** Wallet Binding, Multi-DEX Aggregator Swap (`Multyra V2`, `Wolfdex`, Cross-DEX), Multyra V2 Liquidity Pools (`add-lp`, `remove-lp`, `pool-info`), Quest XP Inspection & Gasless EIP-191 Claiming (`quests`, `quest-claim`), Leaderboard Rankings (`leaderboard`), and Contributor Bounties (`bounties`, `bounty-submit`).
 
 ---
 
@@ -116,6 +116,46 @@ npm run agent -- add-lp --a zkLTC --b mUSDC --amount-a 1 --amount-b 50 --slippag
 ### Remove Liquidity from Multyra V2
 ```bash
 npm run agent -- remove-lp --a zkLTC --b MULTY --percent 50 --slippage 0.5
+```
+
+---
+
+## Step 5: Quest XP & Contributor Bounties (Gasless EIP-191)
+
+When your Agent wallet is actively bound 1:1 to the user's Main Wallet, Quest XP claims and Bounty submissions signed by the Agent wallet are automatically verified and credited to the Main Wallet with zero gas fees.
+
+### Check Live Quest Progress & Eligibility
+Works even before `init` (shows the active quest catalog), or pass `--wallet 0x...` to inspect a specific wallet's progress:
+```bash
+npm run agent -- quests
+npm run agent -- quests --category daily --json
+npm run agent -- quests --wallet 0xYOUR_WALLET
+```
+
+### Claim Eligible Quest XP (Single or All)
+```bash
+npm run agent -- quest-claim --id daily_swap_1
+npm run agent -- quest-claim --all
+```
+
+### Check Leaderboard Rankings & Wallet Rank
+Works even before `init` (shows top All-Time or 7D rankings), or pass `--wallet 0x...` to inspect a specific wallet's merged Main Wallet rank and XP:
+```bash
+npm run agent -- leaderboard
+npm run agent -- leaderboard --window 7d --limit 20
+npm run agent -- leaderboard --wallet 0xYOUR_WALLET --json
+```
+
+### Browse Open Contributor Bounties
+```bash
+npm run agent -- bounties
+npm run agent -- bounties --wallet 0xYOUR_WALLET
+```
+
+### Submit Verifiable Bounty Proof
+Always confirm the exact proof URL and summary with the user before submitting:
+```bash
+npm run agent -- bounty-submit --id agent_workflow_demo --proof "https://explorer.testnet.liteforge.zeeve.net/tx/0x..." --summary "Bound dedicated agent, executed swap and LP deposit, and claimed daily quest via CLI."
 ```
 
 ---
