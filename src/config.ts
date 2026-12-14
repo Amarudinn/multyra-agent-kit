@@ -38,7 +38,6 @@ export const CONTRACTS = {
   wzkltc: '0xF55Cb62097c988D457AA85Bbf2a203A63B555858' as Address,
   multy: '0x38f0aB886E8ACE17e123fe3CC11BC979E2ab49Ff' as Address,
   musdc: '0xf58E6E51Bc74744fd4799911F91FDe50805B3De7' as Address,
-  wdex: '0xEa71393074fFCB6d132B8a2b6028CAF952af03A5' as Address,
   factory: '0x4e1CC8A228d7534A3Ddf68E6aFE5e45816842828' as Address,
   router: '0x1286D637Dc00c6a54920C114A3DC4099ddc8BC54' as Address,
   aggregator: '0x8f22e22f77060864E71860f44d5e0BCb63b07364' as Address,
@@ -46,7 +45,7 @@ export const CONTRACTS = {
 
 export const DEX_NAMES: Record<number, string> = {
   0: 'Multyra V2',
-  1: 'Wolfdex',
+  1: 'Aggregated V2',
 }
 
 export interface TokenSpec {
@@ -77,13 +76,6 @@ export const DEFAULT_TOKENS: TokenSpec[] = [
     name: 'Multyra USDC',
     address: CONTRACTS.musdc,
     decimals: 6,
-    isNative: false,
-  },
-  {
-    symbol: 'WDEX',
-    name: 'Wolfdex',
-    address: CONTRACTS.wdex,
-    decimals: 18,
     isNative: false,
   },
 ]

@@ -11,7 +11,7 @@ Use this skill when a user asks you to connect, bind, swap, or manage liquidity 
 - **Network:** LiteForge Testnet (`Chain ID 4441`)
 - **RPC:** `https://rpc.testnet.liteforge.zeeve.net`
 - **Explorer:** `https://explorer.testnet.liteforge.zeeve.net`
-- **Current Scope:** Wallet Binding, Multi-DEX Aggregator Swap (`Multyra V2`, `Wolfdex`, Cross-DEX), Multyra V2 Liquidity Pools (`add-lp`, `remove-lp`, `pool-info`), Quest XP Inspection & Gasless EIP-191 Claiming (`quests`, `quest-claim`), Leaderboard Rankings (`leaderboard`), and Contributor Bounties (`bounties`, `bounty-submit`).
+- **Current Scope:** Wallet Binding, Multi-DEX Aggregator Swap (`Multyra V2`, Aggregated LiteForge V2 Liquidity, Cross-DEX), Multyra V2 Liquidity Pools (`add-lp`, `remove-lp`, `pool-info`), Quest XP Inspection & Gasless EIP-191 Claiming (`quests`, `quest-claim`), Leaderboard Rankings (`leaderboard`), and Contributor Bounties (`bounties`, `bounty-submit`).
 
 ---
 
@@ -55,7 +55,7 @@ To generate a new dedicated agent wallet safely (automatically updates `.env` an
 npm run agent -- init
 ```
 
-After initialization, share **only the public Agent Wallet address** with the user and remind them to fund it with a small testnet balance (`zkLTC` for gas and swaps, plus any ERC-20 tokens like `MULTY`, `mUSDC`, `WDEX`) from their Main Wallet.
+After initialization, share **only the public Agent Wallet address** with the user and remind them to fund it with a small testnet balance (`zkLTC` for gas and swaps, plus any ERC-20 tokens like `MULTY` or `mUSDC`) from their Main Wallet.
 
 ---
 
@@ -86,11 +86,11 @@ All commands accept `--json` for structured output.
 npm run agent -- status
 ```
 
-### Get Best Multi-DEX Quote (Multyra V2, Wolfdex, Cross-DEX)
+### Get Best Multi-DEX Quote (Multyra V2, Aggregated V2, Cross-DEX)
 ```bash
 npm run agent -- quote --in zkLTC --out MULTY --amount 1
 ```
-Supports default symbols (`zkLTC`, `MULTY`, `mUSDC`, `WDEX`) or any ERC-20 contract address (`0x...`) on LiteForge Testnet.
+Supports default symbols (`zkLTC`, `MULTY`, `mUSDC`) or any ERC-20 contract address (`0x...`) on LiteForge Testnet.
 
 ### Execute Swap via `MultyraAggregator`
 Auto-approves ERC-20 allowance when required and executes the best on-chain route:
@@ -132,9 +132,10 @@ npm run agent -- quests --category daily --json
 npm run agent -- quests --wallet 0xYOUR_WALLET
 ```
 
-### Claim Eligible Quest XP (Single or All)
+### Claim Eligible Quest XP (Single, Social X Proof, or All)
 ```bash
 npm run agent -- quest-claim --id daily_swap_1
+npm run agent -- quest-claim --id tweet_x_multyra --proof "https://x.com/<handle>/status/<id>"
 npm run agent -- quest-claim --all
 ```
 

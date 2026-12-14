@@ -7,7 +7,7 @@ Works with any coding or autonomous AI agent (Antigravity, Claude Code, Codex, C
 ## Features
 
 - **Cryptographic Dual-Signature Binding:** Bind a dedicated local Agent Wallet to your Main Wallet on `app.multyra.xyz/agent` (1:1 active binding, instant revoke anytime).
-- **Multi-DEX Aggregator Quotes & Swaps:** Automatically routes through `Multyra V2`, `Wolfdex`, or Cross-DEX via `MultyraAggregator` with automatic ERC-20 approval and slippage protection.
+- **Multi-DEX Aggregator Quotes & Swaps:** Automatically routes across `Multyra V2`, aggregated LiteForge V2 pools, and Cross-DEX paths via `MultyraAggregator` with automatic ERC-20 approval and slippage protection.
 - **Multyra V2 Liquidity Pools:** Check pool reserves & LP balance, add liquidity (with proportional BigInt auto-calculation), and remove liquidity by percentage.
 - **Quest & Leaderboard Automation:** Inspect live quest progress (`quests`), claim eligible Quest XP (`quest-claim --all`) with gasless EIP-191 signatures credited 1:1 to your bound Main Wallet, and check live All-Time / 7D XP rankings (`leaderboard`).
 - **Contributor Bounties:** List open LiteForge bounties (`bounties`) and submit verifiable contribution proofs (`bounty-submit`) via EIP-191 signature.
@@ -65,4 +65,3 @@ npm run agent -- bounty-submit --id agent_workflow_demo --proof "https://..." --
 | `WzkLTC` | `0xF55Cb62097c988D457AA85Bbf2a203A63B555858` |
 | `MULTY` | `0x38f0aB886E8ACE17e123fe3CC11BC979E2ab49Ff` |
 | `mUSDC` | `0xf58E6E51Bc74744fd4799911F91FDe50805B3De7` |
-| `WDEX` | `0xEa71393074fFCB6d132B8a2b6028CAF952af03A5` |

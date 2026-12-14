@@ -109,7 +109,7 @@ Commands:
       Show Agent address, active binding to Main Wallet, and LiteForge token balances.
 
   quote --in <TOKEN> --out <TOKEN> --amount <NUM>
-      Query best multi-DEX quote via MultyraAggregator (Multyra V2, Wolfdex, Cross-DEX).
+      Query best multi-DEX quote via MultyraAggregator (Multyra V2, Aggregated V2, Cross-DEX).
 
   swap --in <TOKEN> --out <TOKEN> --amount <NUM> [--slippage 0.5] [--deadline 20]
       Auto-approve (if ERC-20) and execute best-route swap via MultyraAggregator.
@@ -123,10 +123,10 @@ Commands:
   remove-lp --a <TOKEN> --b <TOKEN> --percent <1..100> [--slippage 0.5]
       Remove a percentage of your Agent LP position from Multyra V2.
 
-  quests [--category daily|onboarding|agent|milestone] [--wallet 0x...]
+  quests [--category daily|social|onboarding|agent|milestone] [--wallet 0x...]
       List active Multyra v2 Quests (works before init) and track live 1:1 merged progress if a wallet is set.
 
-  quest-claim --id <QUEST_ID> | --all
+  quest-claim --id <QUEST_ID> [--proof <X_POST_URL>] | --all
       Sign EIP-191 proof with your bound Agent wallet and claim eligible Quest XP (0 gas, credited to Main Wallet).
 
   leaderboard [--window all|7d] [--limit 10] [--wallet 0x...]
@@ -907,6 +907,7 @@ interface RemoteQuestItem {
   title: string
   category: string
   cadence: 'once' | 'daily'
+  metric_type?: string
   target_value: number
   xp_reward: number
   periodKey: string
@@ -1014,15 +1015,24 @@ async function cmdQuests(flags: Record<string, string | boolean>) {
 async function cmdQuestClaim(flags: Record<string, string | boolean>) {
   const { account } = createClients(true)
   const questIdFlag = getFlag(flags, 'id')
+  const proofUrlFlag = getFlag(flags, 'proof')?.trim()
   const claimAll = Boolean(flags.all)
 
   if (!questIdFlag && !claimAll) {
-    throw new Error('Usage: npm run agent -- quest-claim --id <QUEST_ID> (or pass --all)')
+    throw new Error(
+      'Usage: npm run agent -- quest-claim --id <QUEST_ID> [--proof <X_POST_URL>] (or pass --all)',
+    )
   }
 
   const state = await fetchQuestState(account.address)
   const targets = claimAll
-    ? state.quests.filter((q) => q.eligible && !q.claimed)
+    ? state.quests.filter(
+        (q) =>
+          q.eligible &&
+          !q.claimed &&
+          q.metric_type !== 'x_follow' &&
+          q.metric_type !== 'x_tweet',
+      )
     : state.quests.filter((q) => q.id === questIdFlag)
 
   if (targets.length === 0) {
@@ -1052,7 +1062,13 @@ async function cmdQuestClaim(flags: Record<string, string | boolean>) {
       }
       continue
     }
-    if (!quest.eligible) {
+    const isXTweet = quest.metric_type === 'x_tweet'
+    if (isXTweet && !proofUrlFlag) {
+      throw new Error(
+        `Quest '${quest.id}' requires a public X post URL tagging @multyra_dex. Pass --proof "https://x.com/<handle>/status/<id>".`,
+      )
+    }
+    if (!isXTweet && !quest.eligible) {
       if (!claimAll) {
         throw new Error(
           `Quest '${quest.id}' requirements not met yet (${quest.progress}/${quest.target_value}).`,
@@ -1074,6 +1090,7 @@ async function cmdQuestClaim(flags: Record<string, string | boolean>) {
         periodKey: quest.periodKey,
         timestamp,
         signature,
+        ...(proofUrlFlag ? { proofUrl: proofUrlFlag } : {}),
       }),
     })
 
